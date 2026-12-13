@@ -211,12 +211,9 @@ comfyui-zzm/
 
 ## 致谢
 
-特别感谢 **[Pixaroma](https://github.com/pixaroma/ComfyUI-Pixaroma)** —— 本插件的整体 UI 风格（节点面板布局、配色、卡片式交互）都参考这个插件，做得实在漂亮，向作者致敬。
-
-- **提示词组合**（`nodes_prompt_combo.py` / `web/js/prompt_combo.js`）由 [ComfyUI-Pixaroma](https://github.com/pixaroma/ComfyUI-Pixaroma)（MIT）的 `Prompt Multi Pixaroma` 改写：保留多行卡片交互，去掉 Queue / List 两种模式和排队循环，把输出合并成一段，文案全部中文化，面板改用本插件自己的主题层。
-- `ausport/` 下的**批量加载图片 / LoRA 加载器 / 保存图片**移植改造自 [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss)（MIT），保留了原作者的前端组件与后端结构，只改了文案、配色和命名空间。
-- **多段提示词联结**（`nodes_prompt_link.py` / `web/js/prompt_link.js`）为本插件自研：入口连上就自动多一个，最多 20 个。
-- 整体**配色风格**参考 Pixaroma。
+- **批量加载图片 / LoRA 加载器 / 保存图片** 移植改造自 [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss)（MIT），保留了原作者的前端组件与后端结构，只改了文案、配色和命名空间。
+- **提示词组合** 由 [ComfyUI-Pixaroma](https://github.com/pixaroma/ComfyUI-Pixaroma)（MIT）的 Prompt Multi 改写：保留多行卡片交互，去掉两种运行模式和排队循环，输出合并成一段，文案全部中文化。
+- 整体**UI 风格与配色**参考 Pixaroma。
 
 ## License
 

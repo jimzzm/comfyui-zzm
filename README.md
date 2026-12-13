@@ -2,7 +2,7 @@
 
 一套自用的 ComfyUI 自定义节点，覆盖出图流程里最常手动操作的那几步：**算分辨率、批量喂提示词、从文件夹取图、挂 LoRA、按原名存图**。
 
-7 个后端节点 + 1 组纯前端节点（Set / Get）。除 ComfyUI 自带的 `torch` / `numpy` / `Pillow` 外**没有额外依赖**，不需要 `pip install`。
+9 个后端节点 + 1 组纯前端节点（Set / Get）。除 ComfyUI 自带的 `torch` / `numpy` / `Pillow` 外**没有额外依赖**，不需要 `pip install`。
 
 ## 安装
 
@@ -33,6 +33,8 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 遮罩填洞                | `ZZM Mask Fill Holes`   | 填掉遮罩里的孔洞                    |
 | 多段提示词（逐条）           | `ZZM Prompt List`       | 一段文本切成 N 条，一条跑完自动排下一条       |
 | 多段提示词·列表模式          | `ZZM Prompt List Batch` | 一次把 N 条全展开（会占显存）            |
+| 提示词组合               | `ZZM Prompt Combo`      | 多行提示词压成一段，单输出、不排队           |
+| 多段提示词联结               | `ZZM Prompt Link`       | 连线拼提示词，连一个自动长一个（最多 20）       |
 | 批量加载图片             | `ZZM_NODES_ImageFolder` | 打开这台电脑任意文件夹，批量出图         |
 | LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词输出            |
 | 保存图片                | `ZZM_NODES_SaveImage`   | 存图，可沿用源文件名、写说明文字            |
@@ -76,6 +78,42 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 ## 多段提示词·列表模式
 
 同样的切分逻辑，但一次把 N 条全部输出成列表（`OUTPUT_IS_LIST`）。**所有结果会驻留内存**，条数多时注意显存。
+
+## 提示词组合
+
+一个节点里放多行提示词，**拼成一段**输出，直接接 CLIP Text Encode。
+
+- 每行一个片段；`开启 / 关闭` 决定这一行参不参与拼接（关掉的行不删，只跳过）
+- 拖动左侧 `⋮⋮` 调整顺序
+- 行数不限。面板最高长到 **1200px**（行内文本越长，单行越高，大约 7–14 行），
+  超过这个高度才在列表内部滚动（点「添加提示词」会自动滚到新行）
+- **行与行直接相接，没有连接符** —— 标点写在你自己的行里，节点一个字符都不插
+- 输出只有**一个**：`提示词`（STRING）。没有 Queue / List 两种模式，不会把一次 Run 变成 N 次排队
+- 「清空文本」会先弹确认框；「重置」不做 —— 用 ComfyUI 自己的重置节点就行
+
+输出的处理规则：
+
+- 每行先压掉换行和连续空白 → 一行变一段
+- 去掉首尾**成对**的引号（`" "` `' '` `“ ”` `‘ ’` `「 」` `『 』`），中间和孤立的引号不动
+- 不加序号、不加 list 外壳，按顺序直接接
+- 唯一例外：前段末尾和后段开头**都没有标点**时补一个空格，免得 `a cat` + `sitting` 粘成 `a catsitting`。行尾写了标点就完全按原样
+
+| 输出  | 说明            |
+| --- | ------------- |
+| 提示词 | 拼好的一段，无换行无引号 |
+
+跟「多段提示词（逐条）」的区别：那个是**切成 N 条、各出一张图**；这个是**合成一条、只出一张图**。
+
+## 多段提示词联结
+
+文本联结器：**连上一个入口，自动多出下一个**，最多 20 个。只有一个 `提示词` 输出。
+
+- 初始两个空槽；连上 `文本2` 长出 `文本3`，连上 3 长出 4，依次到 20
+- 只连一段也能用；中间留空的槽跳过
+- **分隔符**默认空串（直接相接），写 `, ` 就是逗号加空格
+- 按 `文本1 → 2 → 3 …` 的数字顺序拼，`文本10` 排在 `文本9` 后面
+
+跟「提示词组合」的区别：那个在一个节点里多行编辑；这个是把画布上的提示词节点连过来拼。
 
 ## 批量加载图片
 
@@ -150,6 +188,8 @@ comfyui-zzm/
 ├── nodes_resolution.py          图像分辨率
 ├── nodes_mask_fill_holes.py     遮罩填洞
 ├── nodes_prompt_list.py         多段提示词 ×2
+├── nodes_prompt_combo.py        提示词组合
+├── nodes_prompt_link.py         多段提示词联结
 ├── ausport/
 │   ├── node_image_folder.py     批量加载图片
 │   ├── node_lora_loader.py      LoRA 加载器
@@ -161,6 +201,8 @@ comfyui-zzm/
 └── web/js/
     ├── resolution_preview.js    分辨率数值显示
     ├── prompt_list.js           提示词面板
+    ├── prompt_combo.js          提示词组合面板
+    ├── prompt_link.js           多段提示词联结的动态输入口
     ├── set_get_nodes.js         Set / Get 节点
     ├── zzm_brand.js             节点配色与中文标签
     ├── zzm_theme.mjs            配色主题
@@ -169,7 +211,11 @@ comfyui-zzm/
 
 ## 致谢
 
+特别感谢 **[Pixaroma](https://github.com/pixaroma/ComfyUI-Pixaroma)** —— 本插件的整体 UI 风格（节点面板布局、配色、卡片式交互）都参考这个插件，做得实在漂亮，向作者致敬。
+
+- **提示词组合**（`nodes_prompt_combo.py` / `web/js/prompt_combo.js`）由 [ComfyUI-Pixaroma](https://github.com/pixaroma/ComfyUI-Pixaroma)（MIT）的 `Prompt Multi Pixaroma` 改写：保留多行卡片交互，去掉 Queue / List 两种模式和排队循环，把输出合并成一段，文案全部中文化，面板改用本插件自己的主题层。
 - `ausport/` 下的**批量加载图片 / LoRA 加载器 / 保存图片**移植改造自 [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss)（MIT），保留了原作者的前端组件与后端结构，只改了文案、配色和命名空间。
+- **多段提示词联结**（`nodes_prompt_link.py` / `web/js/prompt_link.js`）为本插件自研：入口连上就自动多一个，最多 20 个。
 - 整体**配色风格**参考 Pixaroma。
 
 ## License

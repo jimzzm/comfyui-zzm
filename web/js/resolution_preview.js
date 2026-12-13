@@ -15,7 +15,9 @@
  * 注意 Python 的 round() 是银行家舍入（四舍六入五取偶），JS 的 Math.round 是四舍五入，
  * 这里用 pyRound() 复刻，否则边界值会差一个倍数。
  *
- * ⚠️ RATIOS / LEGACY 是 nodes_resolution.py 里两份表的副本，后端改了这里要同步。
+ * ⚠️ RATIOS 是 nodes_resolution.py 里那张表的副本，后端改了这里要同步。
+ * 老工作流里可能还存着已删除的固定尺寸预设（「1024×1024（1:1）」这类），
+ * 这里同样从字符串里抠比例，尺寸仍按百万像素算 —— 与后端 _ratio() 一致。
  */
 
 import { app } from "/scripts/app.js";
@@ -36,21 +38,21 @@ const RATIOS = {
   "2:1（长横）": [2, 1],
 };
 
-// 【待删除】与后端 LEGACY_SIZES 对应，仅为兼容老工作流显示
-const LEGACY = {
-  "512×512（1:1）": [512, 512],
-  "1024×1024（1:1）": [1024, 1024],
-  "2048×2048（1:1）": [2048, 2048],
-  "1080×608（135:76）": [1080, 608],
-  "1024×768（4:3）": [1024, 768],
-  "1280×720（16:9）": [1280, 720],
-  "800×1280（5:8）": [800, 1280],
-  "1536×1024（3:2）": [1536, 1024],
-  "1920×1080（16:9）": [1920, 1080],
-  "1200×1920（5:8）": [1200, 1920],
-  "2560×1440（16:9）": [2560, 1440],
-  "3840×2160（16:9）": [3840, 2160],
-};
+const OLD_SIZE = /^\s*(\d+)\s*[\u00d7xX*]\s*(\d+)/;
+
+/** 宽高比选项 → [宽比, 高比]；老预设从「1024×1024」里抠，认不出退回 1:1 */
+function ratioPair(option) {
+  const pair = RATIOS[option];
+  if (pair) return pair;
+
+  const match = OLD_SIZE.exec(String(option));
+  if (match) {
+    const w = Number(match[1]);
+    const h = Number(match[2]);
+    if (w > 0 && h > 0) return [w, h];
+  }
+  return [1, 1];
+}
 
 /** Python 3 的 round()：四舍六入五取偶 */
 function pyRound(x) {
@@ -77,17 +79,12 @@ function computeSize(node) {
     return Number.isFinite(w) && Number.isFinite(h) ? [w, h] : null;
   }
 
-  const fixed = LEGACY[ratio];
-  if (fixed) return fixed;
-
-  const pair = RATIOS[ratio];
-  if (!pair) return null;
+  const [wRatio, hRatio] = ratioPair(ratio);
 
   const megapixels = Number(widgetValue(node, "百万像素"));
   const multiple = Number(widgetValue(node, "倍数"));
   if (!Number.isFinite(megapixels) || !Number.isFinite(multiple) || multiple <= 0) return null;
 
-  const [wRatio, hRatio] = pair;
   const scale = Math.sqrt((megapixels * 1024 * 1024) / (wRatio * hRatio));
   return [
     pyRound((wRatio * scale) / multiple) * multiple,

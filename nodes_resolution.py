@@ -13,16 +13,17 @@
 
 ⚠️ 参数顺序尽量保持原样：前四项是 宽度 / 高度 / 宽高比 / 批量大小。
 ComfyUI 载入工作流时按顺序把 widgets_values 填回各控件，顺序一变老工作流的存档值就会错位。
-（「反转尺寸」已于 2026-11-10 删除——比例本身正反都齐，不需要它。）
 
-⚠️ LEGACY_SIZES 是旧版固定尺寸预设，只为了让老工作流精确恢复（1080×608 这种非标准尺寸也算得准）。
-   等新节点实测没问题后，整块连同 INPUT_TYPES 里的拼接、run() 里的分支一起删掉即可。
+2026-12-14 删掉了「512×512、1024×1024 …」那批固定尺寸预设：它们在 run() 里直接返回
+固定宽高、根本不看百万像素，调节百万像素时输出纹丝不动。老工作流里存着的旧值改由
+_ratio() 从字符串里抠出比例，照常用百万像素重算。
 
 前端 web/js/resolution_preview.js 会把最终分辨率实时写到输出插槽左侧，
 它内置了一份同样的比例表 —— 改这里的数据时记得同步那一份。
 """
 
 import math
+import re
 
 import torch
 
@@ -45,24 +46,9 @@ ASPECT_RATIOS = {
     "2:1（长横）": (2, 1),
 }
 
-# ---------------------------------------------------------------------------
-# 【待删除】旧版固定尺寸预设 —— 仅为兼容老工作流保留
-# 新节点实测通过后，删掉本字典 + INPUT_TYPES 里的拼接 + run() 里的 LEGACY 分支
-# ---------------------------------------------------------------------------
-LEGACY_SIZES = {
-    "512×512（1:1）": (512, 512),
-    "1024×1024（1:1）": (1024, 1024),
-    "2048×2048（1:1）": (2048, 2048),
-    "1080×608（135:76）": (1080, 608),
-    "1024×768（4:3）": (1024, 768),
-    "1280×720（16:9）": (1280, 720),
-    "800×1280（5:8）": (800, 1280),
-    "1536×1024（3:2）": (1536, 1024),
-    "1920×1080（16:9）": (1920, 1080),
-    "1200×1920（5:8）": (1200, 1920),
-    "2560×1440（16:9）": (2560, 1440),
-    "3840×2160（16:9）": (3840, 2160),
-}
+# 老工作流里被删掉的固定尺寸选项，值形如「1024×1024（1:1）」
+_OLD_SIZE = re.compile(r"^\s*(\d+)\s*[\u00d7xX*]\s*(\d+)")
+_WARNED = set()          # 未知比例只提示一次，别每条都刷
 
 
 class AspectRatio:
@@ -76,7 +62,7 @@ class AspectRatio:
                 "宽度": ("INT", {"default": 1024, "min": 64, "max": 8192, "step": 8}),
                 "高度": ("INT", {"default": 1536, "min": 64, "max": 8192, "step": 8}),
                 "宽高比": (
-                    list(ASPECT_RATIOS.keys()) + list(LEGACY_SIZES.keys()) + [CUSTOM],
+                    list(ASPECT_RATIOS.keys()) + [CUSTOM],
                     {"default": "1:1（方形）"},
                 ),
                 "批量大小": ("INT", {"default": 1, "min": 1, "max": 64}),
@@ -104,19 +90,43 @@ class AspectRatio:
         "两种用法：\n"
         "· 选固定宽高比（1:1、16:9 这类）→ 由「百万像素」算出像素尺寸，每条边取到「倍数」的整数倍，宽高栏被忽略。\n"
         "· 选「自定义」→ 直接用「宽度」「高度」，百万像素与倍数不参与。\n"
-        "带「×」的旧预设（如 1024×1024（1:1））只为兼容老工作流保留，新建工作流请用上面的比例。\n"
         "同时输出同尺寸的空 Latent，可直接接 KSampler。\n"
         "算法与官方分辨率选择器一致：1.0 百万像素 ≈ 1024×1024（方形）。"
     )
+
+    @staticmethod
+    def _ratio(option):
+        """宽高比选项 → (宽比, 高比)。
+
+        老工作流里可能还存着「1024×1024（1:1）」这类已删除的固定尺寸预设，
+        这里从字符串里把两个数字抠出来当比例用 —— 尺寸仍由百万像素决定，
+        认不出来就退回 1:1。
+        """
+        pair = ASPECT_RATIOS.get(option)
+        if pair:
+            return pair
+
+        match = _OLD_SIZE.match(str(option))
+        if match:
+            w, h = int(match.group(1)), int(match.group(2))
+            if w > 0 and h > 0:
+                if option not in _WARNED:
+                    _WARNED.add(option)
+                    print(f"[AI-zzm] 图像分辨率：旧预设「{option}」已移除，"
+                          f"按 {w}:{h} 的比例结合百万像素重算", flush=True)
+                return w, h
+
+        if option not in _WARNED:
+            _WARNED.add(option)
+            print(f"[AI-zzm] 图像分辨率：不认识的比例「{option}」，按 1:1 处理", flush=True)
+        return 1, 1
 
     def run(self, 宽度, 高度, 宽高比, 批量大小, 百万像素, 倍数):
         if 宽高比 == CUSTOM:
             width = int(宽度)
             height = int(高度)
-        elif 宽高比 in LEGACY_SIZES:  # 【待删除】旧预设分支
-            width, height = LEGACY_SIZES[宽高比]
         else:
-            w_ratio, h_ratio = ASPECT_RATIOS[宽高比]
+            w_ratio, h_ratio = self._ratio(宽高比)
             multiple = int(倍数)
             total_pixels = float(百万像素) * 1024 * 1024
             scale = math.sqrt(total_pixels / (w_ratio * h_ratio))

@@ -165,27 +165,30 @@ const CSS = `
   letter-spacing:-2px;user-select:none;padding:0 1px;flex:0 0 auto;}
 .zzm-combo-handle:active{cursor:grabbing;}
 .zzm-combo-handle:hover{color:var(--zzm-text,#edeef0);}
-.zzm-combo-field{display:flex;align-items:stretch;gap:4px;flex:0 0 auto;}
-.zzm-combo-ta{flex:1 1 auto;min-width:0;box-sizing:border-box;resize:none;
+.zzm-combo-ta{width:100%;flex:0 0 auto;box-sizing:border-box;resize:none;
   background:var(--zzm-field,#212225);border:1px solid var(--zzm-line,#43484e);
   border-radius:4px;color:var(--zzm-text,#edeef0);
   font:12px Consolas,ui-monospace,monospace;line-height:${LINE_H}px;padding:6px 8px;
   outline:none;overflow-y:auto;}
 .zzm-combo-ta:focus{border-color:var(--zzm-acc,#C05C43);}
 .zzm-combo-ta::placeholder{color:var(--zzm-dim,#b0b4ba);opacity:.7;}
-/* 行高是手动定的，内容超出就得能看出还能滚 —— 给一条 6px 细条 */
-.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar{width:6px;}
-.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-track{background:transparent;}
-.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-thumb{background:var(--zzm-line-soft,#363a3f);
-  border-radius:3px;}
-.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-thumb:hover{background:var(--zzm-line,#43484e);}
-/* 高度滑块：像 LoRA 强度那样拖着调，一格一行 */
-.zzm-combo-slider{flex:0 0 14px;position:relative;box-sizing:border-box;border-radius:7px;
-  background:var(--zzm-view,#18191b);border:1px solid var(--zzm-line-soft,#363a3f);
-  cursor:ns-resize;touch-action:none;}
-.zzm-combo-slider-thumb{position:absolute;left:1px;right:1px;height:10px;top:2px;
-  border-radius:4px;background:var(--zzm-acc,#C05C43);}
-.zzm-combo-slider:hover .zzm-combo-slider-thumb{background:var(--zzm-acc-hi,#f0763a);}
+/* 文本框不显示滚动条：高度是上面那个控件定的，超出的内容滚轮照样能翻 */
+.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar{width:0;height:0;}
+/* 行高控件：数字 + 上下箭头，手感跟 LoRA 强度那种数值框一样，点一次一格 */
+.zzm-combo-lines{display:flex;align-items:stretch;flex:0 0 auto;height:22px;
+  box-sizing:border-box;background:var(--zzm-field,#212225);
+  border:1px solid var(--zzm-line,#43484e);border-radius:4px;overflow:hidden;}
+.zzm-combo-lines-input{width:24px;border:0;background:transparent;padding:0;outline:none;
+  color:var(--zzm-text,#edeef0);font:11px Consolas,ui-monospace,monospace;text-align:center;
+  cursor:default;}
+.zzm-combo-lines-arrows{display:flex;flex-direction:column;
+  border-left:1px solid var(--zzm-line-soft,#363a3f);}
+.zzm-combo-lines-btn{flex:1 1 0;width:13px;border:0;padding:0;background:transparent;
+  color:var(--zzm-dim,#b0b4ba);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;}
+.zzm-combo-lines-btn:hover{background:var(--zzm-acc,#C05C43);color:#fff;}
+.zzm-combo-lines-btn:active{background:var(--zzm-acc-hi,#f0763a);color:#fff;}
+.zzm-combo-lines-btn:disabled{color:var(--zzm-line,#43484e);cursor:default;background:transparent;}
 /* 清空本段：悬停是橙色，跟「删除这一行」的红色区分开 */
 .zzm-clear:hover{background:color-mix(in srgb,var(--zzm-acc,#C05C43) 28%,transparent);
   color:var(--zzm-text,#edeef0);}
@@ -384,9 +387,7 @@ function buildRow(node, root, row, total) {
 
   card.appendChild(head);
 
-  // 文本区 + 右侧高度滑块
-  const field = el("div", "zzm-combo-field");
-
+  // 文本区：高度由表头那个行数控件决定，不随内容伸缩
   const ta = el("textarea", "zzm-combo-ta");
   ta.value = row.text || "";
   ta.spellcheck = false;
@@ -400,73 +401,73 @@ function buildRow(node, root, row, total) {
     refreshBadge(node, root);
   });
   stopCanvasKeys(ta);
-  field.appendChild(ta);
+  card.appendChild(ta);
 
-  field.appendChild(buildHeightSlider(node, root, row, ta));
-  card.appendChild(field);
+  // 行数控件插在「清空本段」左边
+  head.insertBefore(buildLinesControl(node, row, ta), clearOne);
 
   attachDrag(node, root, card, row.id);
   return card;
 }
 
-// 右侧的高度滑块：拖动一格对应一行，1–10 行。
-// 用相对位置换算（把指针映射到 1..10），所以拖到哪就是哪行，不用记起始值。
-function buildHeightSlider(node, root, row, ta) {
-  const slider = el("div", "zzm-combo-slider");
-  slider.title = "拖动调节高度（1–10 行）";
-  const thumb = el("div", "zzm-combo-slider-thumb");
-  slider.appendChild(thumb);
+// 行数控件：数字 + 上下箭头，点一次一行（1–10）。
+// 手感对齐 LoRA 强度那种原生数值框 —— 不用拖，点得准。
+function buildLinesControl(node, row, ta) {
+  const box = el("div", "zzm-combo-lines");
+  box.title = "列高度（1–10 行），点箭头每次调一行";
 
-  const track = () => {
-    const height = slider.getBoundingClientRect().height || taHeight(row.lines);
-    return Math.max(1, height - thumb.offsetHeight);
-  };
+  const input = el("input", "zzm-combo-lines-input");
+  input.type = "text";
+  input.value = String(row.lines);
+  input.readOnly = true;
+  input.tabIndex = -1;
+  box.appendChild(input);
 
-  const paint = () => {
-    const top = Math.round(((row.lines - MIN_LINES) / (MAX_LINES - MIN_LINES)) * track()) + 2;
-    thumb.style.top = top + "px";
-  };
+  const arrows = el("div", "zzm-combo-lines-arrows");
+  const up = el("button", "zzm-combo-lines-btn");
+  const down = el("button", "zzm-combo-lines-btn");
+  up.type = "button";
+  down.type = "button";
+  up.title = "加一行";
+  down.title = "减一行";
+  up.innerHTML = '<svg viewBox="0 0 10 6" width="7" height="5" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M1 5l4-4 4 4"/></svg>';
+  down.innerHTML = '<svg viewBox="0 0 10 6" width="7" height="5" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M1 1l4 4 4-4"/></svg>';
+  arrows.append(up, down);
+  box.appendChild(arrows);
 
-  const applyFrom = (clientY) => {
-    const box = slider.getBoundingClientRect();
-    const span = track();
-    const ratio = (clientY - box.top - thumb.offsetHeight / 2) / span;
-    const lines = clampLines(MIN_LINES + Math.min(1, Math.max(0, ratio)) * (MAX_LINES - MIN_LINES));
+  const apply = (value) => {
+    const lines = clampLines(value);
     if (lines === row.lines) return;
 
     row.lines = lines;
+    input.value = String(lines);
+    up.disabled = lines >= MAX_LINES;
+    down.disabled = lines <= MIN_LINES;
     ta.style.height = taHeight(lines) + "px";
-    paint();
 
     const s = readState(node);
-    const r = findRow(s, row.id);
+    const r = s.rows.find((x) => x.id === row.id);
     if (r) { r.lines = lines; writeState(node, s); }
     requestAnimationFrame(() => fitNode(node, true));
   };
 
-  let dragging = false;
-  slider.addEventListener("pointerdown", (e) => {
+  up.disabled = row.lines >= MAX_LINES;
+  down.disabled = row.lines <= MIN_LINES;
+  up.addEventListener("click", (e) => { e.stopPropagation(); apply(row.lines + 1); });
+  down.addEventListener("click", (e) => { e.stopPropagation(); apply(row.lines - 1); });
+
+  // 滚轮也能调，指到控件上才生效，不抢画布缩放
+  box.addEventListener("wheel", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    dragging = true;
-    slider.setPointerCapture?.(e.pointerId);
-    applyFrom(e.clientY);
-  });
-  slider.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    e.stopPropagation();
-    applyFrom(e.clientY);
-  });
-  const stop = (e) => {
-    if (!dragging) return;
-    dragging = false;
-    try { slider.releasePointerCapture?.(e.pointerId); } catch (_) { /* ignore */ }
-  };
-  slider.addEventListener("pointerup", stop);
-  slider.addEventListener("pointercancel", stop);
+    apply(row.lines + (e.deltaY < 0 ? 1 : -1));
+  }, { passive: false });
 
-  requestAnimationFrame(paint);
-  return slider;
+  return box;
 }
 
 // 输入框里的按键不要漏到画布上（Delete / 空格 会误删节点或平移画布）

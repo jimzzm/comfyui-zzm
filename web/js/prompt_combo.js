@@ -100,6 +100,18 @@ function findRow(state, id) {
   return state.rows.find((r) => r.id === id);
 }
 
+// 确认框里怎么称呼这一行：有备注用备注，否则「第 N 行 + 开头几个字」
+function rowTitle(row, index) {
+  const label = (row?.label || "").trim();
+  if (label) return `「${label}」`;
+  const text = String(row?.text || "").replace(/\s+/g, " ").trim();
+  if (text) {
+    const head = text.length > 12 ? `${text.slice(0, 12)}…` : text;
+    return `第 ${index + 1} 行「${head}」`;
+  }
+  return `第 ${index + 1} 行`;
+}
+
 // ---------------------------------------------------------------------------
 // 拼接（与 nodes_prompt_combo.py 逐条对齐）
 // ---------------------------------------------------------------------------
@@ -345,29 +357,48 @@ function buildRow(node, root, row, total) {
 
   const del = el("button", "zzm-x", "✕");
   del.type = "button";
-  del.title = "删除这一行";
+  del.title = "删除这一行（会先确认）";
   del.disabled = total <= 1;
-  del.addEventListener("click", (e) => {
+  del.addEventListener("click", async (e) => {
     e.stopPropagation();
+    const before = readState(node);
+    if (before.rows.length <= 1) return;
+    const idx = before.rows.findIndex((r) => r.id === row.id);
+    const ok = await zzmConfirm({
+      title: "删除这一行？",
+      message: `${rowTitle(row, idx)}会整行删掉，备注、开关和文本一起消失，撤不回来。`,
+      okText: "删除",
+    });
+    if (!ok) return;
     const s = readState(node);
-    if (s.rows.length <= 1) return;
     s.rows = s.rows.filter((r) => r.id !== row.id);
     writeState(node, s);
     renderRows(node, root, { shrink: true });
   });
   head.appendChild(del);
 
-  // 只清空这一行的文本（不动行本身），所以放在删除旁边、单独一枚
+  // 只清空这一行的文本（不动行本身），所以放在删除旁边、单独一枚。
+  // 跟行数控件挨着，容易误碰 —— 清空也要确认。
   const clearOne = el("button", "zzm-x zzm-clear");
   clearOne.type = "button";
-  clearOne.title = "清空本段文本";
+  clearOne.title = "清空本段文本（会先确认）";
   clearOne.innerHTML =
     '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" ' +
     'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M2.5 4h11M6 4V2.6h4V4M4.2 4l.7 9.2h6.2L11.8 4"/>' +
     '<path d="M6.6 6.6v4.4M9.4 6.6v4.4"/></svg>';
-  clearOne.addEventListener("click", (e) => {
+  clearOne.addEventListener("click", async (e) => {
     e.stopPropagation();
+    const before = readState(node);
+    const current = findRow(before, row.id);
+    if (!current || !(current.text || "").trim()) return;     // 本来就空，不烦人
+    const idx = before.rows.findIndex((r) => r.id === row.id);
+    const ok = await zzmConfirm({
+      title: "清空本段文本？",
+      message: `${rowTitle(current, idx)}的文本会清空，行本身、备注和开关都保留。`,
+      okText: "清空",
+    });
+    if (!ok) return;
     ta.value = "";
     const s = readState(node);
     const r = findRow(s, row.id);

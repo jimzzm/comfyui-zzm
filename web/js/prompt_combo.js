@@ -28,12 +28,15 @@ const DEFAULT_W = 460;
 const DEFAULT_H = 360;
 const MIN_W = 380;
 const MIN_H = 240;
-const LIST_MAX_H = 1200;     // 行高随内容变化（单行 84px，文本多可到 ~180px），
-                             // 1200 大约能放 7~14 行；再多的行在列表内部滚动
-const TA_MAX_H = 400;        // 单行文本区上限：一般提示词根本碰不到，靠自动撑高就够了
+const LIST_MAX_H = 1200;     // 列表最高 1200px，再多的行在内部滚动
+const LINE_H = 18;           // 与 CSS 的 line-height 一致
+const TA_CHROME = 14;        // 文本区上下 padding 6×2 + 边框 1×2
+const MIN_LINES = 1;
+const MAX_LINES = 10;
+const DEFAULT_LINES = 2;     // 每列默认 2 行高
 
 // ---------------------------------------------------------------------------
-// 状态（与后端 JSON 契约：{version, rows:[{id, enabled, label, text}]}）
+// 状态（与后端 JSON 契约：{version, rows:[{id, enabled, label, text, lines}]}）
 // ---------------------------------------------------------------------------
 let _idSeq = 0;
 function nextId() {
@@ -41,8 +44,18 @@ function nextId() {
   return `c${Date.now().toString(36)}${_idSeq.toString(36)}`;
 }
 
+function clampLines(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return DEFAULT_LINES;
+  return Math.min(MAX_LINES, Math.max(MIN_LINES, n));
+}
+
+function taHeight(lines) {
+  return lines * LINE_H + TA_CHROME;
+}
+
 function freshRow(over = {}) {
-  return { id: nextId(), enabled: true, label: "", text: "", ...over };
+  return { id: nextId(), enabled: true, label: "", text: "", lines: DEFAULT_LINES, ...over };
 }
 
 function defaultState() {
@@ -63,6 +76,7 @@ function readState(node) {
       enabled: typeof r?.enabled === "boolean" ? r.enabled : true,
       label: typeof r?.label === "string" ? r.label : "",
       text: typeof r?.text === "string" ? r.text : "",
+      lines: clampLines(r?.lines ?? DEFAULT_LINES),
     })),
   };
 }
@@ -126,8 +140,11 @@ const CSS = `
 .zzm-combo-list{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;
   /* 取「1200px」和「容器实际高度」的较小值：容器不够高时列表跟着缩，
      滚动条始终落在可见区域内，不会被节点边框裁掉。 */
-  max-height:min(${LIST_MAX_H}px,100%);overflow-y:auto;overflow-x:hidden;padding-right:4px;
-  overscroll-behavior:contain;scrollbar-gutter:stable;}
+  max-height:min(${LIST_MAX_H}px,100%);overflow-y:auto;overflow-x:hidden;
+  padding:0 4px;overscroll-behavior:contain;
+  /* both-edges：左右各预留一条滚动条槽，卡片到两边的距离一致，
+     不会因为右侧多了 12px 槽而整体看着往左偏 */
+  scrollbar-gutter:stable both-edges;}
 /* 列表的总滚动条：平时是低调的灰（跟系统滚动条一个观感，不算「颜色」），
    鼠标单独指着滑块时才变橙色。一般用滚轮就够了，条只是给不用滚轮的人一个抓手。 */
 .zzm-combo-root .zzm-combo-list::-webkit-scrollbar{width:12px;height:12px;}
@@ -148,16 +165,30 @@ const CSS = `
   letter-spacing:-2px;user-select:none;padding:0 1px;flex:0 0 auto;}
 .zzm-combo-handle:active{cursor:grabbing;}
 .zzm-combo-handle:hover{color:var(--zzm-text,#edeef0);}
-.zzm-combo-ta{width:100%;box-sizing:border-box;resize:none;background:var(--zzm-field,#212225);
-  border:1px solid var(--zzm-line,#43484e);border-radius:4px;color:var(--zzm-text,#edeef0);
-  font:12px Consolas,ui-monospace,monospace;line-height:1.5;padding:6px 8px;outline:none;
-  min-height:44px;max-height:${TA_MAX_H}px;overflow-y:auto;
-  /* 单行文本区不要自己的滚动条：内容会靠 autoGrowTa 把框撑高。
-     留 0 宽只把条藏起来，滚轮仍然能滚，不会截断内容。 */
-  scrollbar-width:none;}
-.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar{width:0;height:0;}
+.zzm-combo-field{display:flex;align-items:stretch;gap:4px;flex:0 0 auto;}
+.zzm-combo-ta{flex:1 1 auto;min-width:0;box-sizing:border-box;resize:none;
+  background:var(--zzm-field,#212225);border:1px solid var(--zzm-line,#43484e);
+  border-radius:4px;color:var(--zzm-text,#edeef0);
+  font:12px Consolas,ui-monospace,monospace;line-height:${LINE_H}px;padding:6px 8px;
+  outline:none;overflow-y:auto;}
 .zzm-combo-ta:focus{border-color:var(--zzm-acc,#C05C43);}
 .zzm-combo-ta::placeholder{color:var(--zzm-dim,#b0b4ba);opacity:.7;}
+/* 行高是手动定的，内容超出就得能看出还能滚 —— 给一条 6px 细条 */
+.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar{width:6px;}
+.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-track{background:transparent;}
+.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-thumb{background:var(--zzm-line-soft,#363a3f);
+  border-radius:3px;}
+.zzm-combo-root .zzm-combo-ta::-webkit-scrollbar-thumb:hover{background:var(--zzm-line,#43484e);}
+/* 高度滑块：像 LoRA 强度那样拖着调，一格一行 */
+.zzm-combo-slider{flex:0 0 14px;position:relative;box-sizing:border-box;border-radius:7px;
+  background:var(--zzm-view,#18191b);border:1px solid var(--zzm-line-soft,#363a3f);
+  cursor:ns-resize;touch-action:none;}
+.zzm-combo-slider-thumb{position:absolute;left:1px;right:1px;height:10px;top:2px;
+  border-radius:4px;background:var(--zzm-acc,#C05C43);}
+.zzm-combo-slider:hover .zzm-combo-slider-thumb{background:var(--zzm-acc-hi,#f0763a);}
+/* 清空本段：悬停是橙色，跟「删除这一行」的红色区分开 */
+.zzm-clear:hover{background:color-mix(in srgb,var(--zzm-acc,#C05C43) 28%,transparent);
+  color:var(--zzm-text,#edeef0);}
 /* 清空确认弹窗：挂在 body 上，配色走 html 上的主题变量 */
 .zzm-confirm-backdrop{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;
   justify-content:center;background:rgba(0,0,0,.45);}
@@ -233,13 +264,6 @@ function fitNode(node, shrink = false) {
 // ---------------------------------------------------------------------------
 // 面板
 // ---------------------------------------------------------------------------
-function autoGrowTa(ta) {
-  if (!ta.value) { ta.style.height = ""; return; }
-  if (ta.offsetParent === null) return;       // 隐藏的工作流标签页里别量，会量成 0
-  ta.style.height = "auto";
-  ta.style.height = Math.min(ta.scrollHeight, TA_MAX_H) + "px";
-}
-
 function buildPanel(node) {
   const root = el("div", "zzm-combo-root");
   applyThemeVars(root);
@@ -339,27 +363,110 @@ function buildRow(node, root, row, total) {
   });
   head.appendChild(del);
 
+  // 只清空这一行的文本（不动行本身），所以放在删除旁边、单独一枚
+  const clearOne = el("button", "zzm-x zzm-clear");
+  clearOne.type = "button";
+  clearOne.title = "清空本段文本";
+  clearOne.innerHTML =
+    '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M2.5 4h11M6 4V2.6h4V4M4.2 4l.7 9.2h6.2L11.8 4"/>' +
+    '<path d="M6.6 6.6v4.4M9.4 6.6v4.4"/></svg>';
+  clearOne.addEventListener("click", (e) => {
+    e.stopPropagation();
+    ta.value = "";
+    const s = readState(node);
+    const r = findRow(s, row.id);
+    if (r) { r.text = ""; writeState(node, s); }
+    refreshBadge(node, root);
+  });
+  head.insertBefore(clearOne, del);
+
   card.appendChild(head);
+
+  // 文本区 + 右侧高度滑块
+  const field = el("div", "zzm-combo-field");
 
   const ta = el("textarea", "zzm-combo-ta");
   ta.value = row.text || "";
-  ta.rows = 2;
   ta.spellcheck = false;
+  ta.style.height = taHeight(row.lines) + "px";
   ta.placeholder = "这一行的提示词。启用且有内容的行才会被拼进输出。";
   ta.addEventListener("input", (e) => {
     e.stopImmediatePropagation();
-    autoGrowTa(ta);
     const s = readState(node);
     const r = findRow(s, row.id);
     if (r) { r.text = ta.value; writeState(node, s); }
     refreshBadge(node, root);
-    requestAnimationFrame(() => fitNode(node));
   });
   stopCanvasKeys(ta);
-  card.appendChild(ta);
+  field.appendChild(ta);
+
+  field.appendChild(buildHeightSlider(node, root, row, ta));
+  card.appendChild(field);
 
   attachDrag(node, root, card, row.id);
   return card;
+}
+
+// 右侧的高度滑块：拖动一格对应一行，1–10 行。
+// 用相对位置换算（把指针映射到 1..10），所以拖到哪就是哪行，不用记起始值。
+function buildHeightSlider(node, root, row, ta) {
+  const slider = el("div", "zzm-combo-slider");
+  slider.title = "拖动调节高度（1–10 行）";
+  const thumb = el("div", "zzm-combo-slider-thumb");
+  slider.appendChild(thumb);
+
+  const track = () => {
+    const height = slider.getBoundingClientRect().height || taHeight(row.lines);
+    return Math.max(1, height - thumb.offsetHeight);
+  };
+
+  const paint = () => {
+    const top = Math.round(((row.lines - MIN_LINES) / (MAX_LINES - MIN_LINES)) * track()) + 2;
+    thumb.style.top = top + "px";
+  };
+
+  const applyFrom = (clientY) => {
+    const box = slider.getBoundingClientRect();
+    const span = track();
+    const ratio = (clientY - box.top - thumb.offsetHeight / 2) / span;
+    const lines = clampLines(MIN_LINES + Math.min(1, Math.max(0, ratio)) * (MAX_LINES - MIN_LINES));
+    if (lines === row.lines) return;
+
+    row.lines = lines;
+    ta.style.height = taHeight(lines) + "px";
+    paint();
+
+    const s = readState(node);
+    const r = findRow(s, row.id);
+    if (r) { r.lines = lines; writeState(node, s); }
+    requestAnimationFrame(() => fitNode(node, true));
+  };
+
+  let dragging = false;
+  slider.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragging = true;
+    slider.setPointerCapture?.(e.pointerId);
+    applyFrom(e.clientY);
+  });
+  slider.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    e.stopPropagation();
+    applyFrom(e.clientY);
+  });
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { slider.releasePointerCapture?.(e.pointerId); } catch (_) { /* ignore */ }
+  };
+  slider.addEventListener("pointerup", stop);
+  slider.addEventListener("pointercancel", stop);
+
+  requestAnimationFrame(paint);
+  return slider;
 }
 
 // 输入框里的按键不要漏到画布上（Delete / 空格 会误删节点或平移画布）
@@ -488,7 +595,6 @@ function renderRows(node, root, opts = {}) {
 
   refreshBadge(node, root);
   requestAnimationFrame(() => {
-    list.querySelectorAll(".zzm-combo-ta").forEach(autoGrowTa);
     fitNode(node, !!opts.shrink);
   });
 }
@@ -624,17 +730,6 @@ app.registerExtension({
         node._zzmComboRender = () => syncFromState(node, root);
         syncFromState(node, root);
 
-        // 主体从隐藏变可见 / 宽度变了，重新量高度把 textarea 撑回来
-        let lastW = -1;
-        const ro = new ResizeObserver(() => {
-          const w = root.clientWidth;
-          if (w === lastW) return;
-          lastW = w;
-          root._list?.querySelectorAll(".zzm-combo-ta").forEach(autoGrowTa);
-        });
-        ro.observe(root);
-        node._zzmComboRO = ro;
-
         node.setDirtyCanvas?.(true, true);
       });
 
@@ -662,8 +757,6 @@ app.registerExtension({
 
     const onRemoved = nodeType.prototype.onRemoved;
     nodeType.prototype.onRemoved = function () {
-      this._zzmComboRO?.disconnect();
-      this._zzmComboRO = null;
       this._zzmComboRoot = null;
       this._zzmComboRender = null;
       if (onRemoved) return onRemoved.apply(this, arguments);

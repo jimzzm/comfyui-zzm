@@ -139,20 +139,11 @@ const CSS = `
   box-sizing:border-box;}
 .zzm-combo-list{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;
   /* 取「1200px」和「容器实际高度」的较小值：容器不够高时列表跟着缩，
-     滚动条始终落在可见区域内，不会被节点边框裁掉。 */
+     不会溢出到节点框外被裁 */
   max-height:min(${LIST_MAX_H}px,100%);overflow-y:auto;overflow-x:hidden;
-  padding:0 4px;overscroll-behavior:contain;
-  /* both-edges：左右各预留一条滚动条槽，卡片到两边的距离一致，
-     不会因为右侧多了 12px 槽而整体看着往左偏 */
-  scrollbar-gutter:stable both-edges;}
-/* 列表的总滚动条：平时是低调的灰（跟系统滚动条一个观感，不算「颜色」），
-   鼠标单独指着滑块时才变橙色。一般用滚轮就够了，条只是给不用滚轮的人一个抓手。 */
-.zzm-combo-root .zzm-combo-list::-webkit-scrollbar{width:12px;height:12px;}
-.zzm-combo-root .zzm-combo-list::-webkit-scrollbar-track{background:transparent;border-radius:6px;}
-.zzm-combo-root .zzm-combo-list::-webkit-scrollbar-thumb{background:var(--zzm-line,#43484e);
-  border-radius:6px;border:2px solid transparent;background-clip:padding-box;min-height:48px;}
-.zzm-combo-root .zzm-combo-list::-webkit-scrollbar-thumb:hover{
-  background:var(--zzm-acc,#C05C43);}
+  padding:0;overscroll-behavior:contain;}
+/* 列表不显示滚动条：左右边距保留原样（不加 gutter），行多了靠滚轮翻 */
+.zzm-combo-root .zzm-combo-list::-webkit-scrollbar{width:0;height:0;}
 .zzm-combo-row{display:flex;flex-direction:column;gap:4px;flex:0 0 auto;min-height:fit-content;
   background:var(--zzm-chip-bg,#2e3135);border:1px solid var(--zzm-line-soft,#363a3f);
   border-radius:5px;padding:6px 7px;box-sizing:border-box;transition:opacity .12s ease;}

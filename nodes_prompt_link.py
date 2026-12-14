@@ -1,6 +1,7 @@
-"""多段提示词联结：把多个文本入口按顺序拼成一段。
+"""提示词合并：把多个文本入口按顺序拼成一段。
 
-入口是「文本1 / 文本2 …」，前端每连上一个就补一个空的，最多 20 个。
+入口是「文本1 / 文本2 …」，前端每连上一个就补一个空的，最多 20 个；
+断开后又把尾部多出来的空入口收回去。
 后端只声明前两个，第三个起由前端动态加出来，提交时以同名参数进 **kwargs。
 """
 import re
@@ -31,8 +32,8 @@ class PromptLink:
     RETURN_NAMES = ("提示词",)
     FUNCTION = "concat"
     CATEGORY = "⚡ zzm工具箱"
-    SEARCH_ALIASES = ["zzm", "prompt link", "多段提示词联结", "文本联结", "多文本拼接"]
-    DESCRIPTION = "多个文本按顺序拼成一段。连上最后一个入口会自动多出一个，最多 20 个。"
+    SEARCH_ALIASES = ["zzm", "prompt link", "提示词合并", "文本合并", "多段提示词"]
+    DESCRIPTION = "多个文本按顺序拼成一段。连上最后一个入口自动多出一个，断开后收回空入口，最多 20 个。"
 
     def concat(self, 文本1="", 文本2="", 分隔符="", **kwargs):
         slots = {"文本1": 文本1, "文本2": 文本2}
@@ -47,4 +48,4 @@ class PromptLink:
 
 
 NODE_CLASS_MAPPINGS = {"ZZM Prompt Link": PromptLink}
-NODE_DISPLAY_NAME_MAPPINGS = {"ZZM Prompt Link": "多段提示词联结"}
+NODE_DISPLAY_NAME_MAPPINGS = {"ZZM Prompt Link": "提示词合并"}

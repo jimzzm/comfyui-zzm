@@ -34,7 +34,7 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 多段提示词（逐条）           | `ZZM Prompt List`       | 一段文本切成 N 条，一条跑完自动排下一条       |
 | 多段提示词·列表模式          | `ZZM Prompt List Batch` | 一次把 N 条全展开（会占显存）            |
 | 提示词组合               | `ZZM Prompt Combo`      | 多行提示词压成一段，单输出、不排队           |
-| 多段提示词联结               | `ZZM Prompt Link`       | 连线拼提示词，连一个自动长一个（最多 20）       |
+| 提示词合并               | `ZZM Prompt Link`       | 连线拼提示词，连一个自动长一个（最多 20）       |
 | 批量加载图片             | `ZZM_NODES_ImageFolder` | 打开这台电脑任意文件夹，批量出图         |
 | LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词输出            |
 | 保存图片                | `ZZM_NODES_SaveImage`   | 存图，可沿用源文件名、写说明文字            |
@@ -107,11 +107,13 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 
 跟「多段提示词（逐条）」的区别：那个是**切成 N 条、各出一张图**；这个是**合成一条、只出一张图**。
 
-## 多段提示词联结
+## 提示词合并
 
-文本联结器：**连上一个入口，自动多出下一个**，最多 20 个。只有一个 `提示词` 输出。
+文本合并器：**连上一个入口，自动多出下一个；断开后，空入口自动收回去**，最多 20 个。
+只有一个 `提示词` 输出。
 
-- 初始两个空槽；连上 `文本2` 长出 `文本3`，连上 3 长出 4，依次到 20
+- 初始两个空槽（`文本1` / `文本2` 常驻）；连上 `文本2` 长出 `文本3`，连上 3 长出 4，依次到 20
+- 断掉后面的连线，多出来的空槽会自动收回 —— 连过 8 段再全断开，节点回到 2 个槽，不会越用越长
 - 只连一段也能用；中间留空的槽跳过
 - **分隔符**默认空串（直接相接），写 `, ` 就是逗号加空格
 - 按 `文本1 → 2 → 3 …` 的数字顺序拼，`文本10` 排在 `文本9` 后面
@@ -192,7 +194,7 @@ comfyui-zzm/
 ├── nodes_mask_fill_holes.py     遮罩填洞
 ├── nodes_prompt_list.py         多段提示词 ×2
 ├── nodes_prompt_combo.py        提示词组合
-├── nodes_prompt_link.py         多段提示词联结
+├── nodes_prompt_link.py         提示词合并
 ├── ausport/
 │   ├── node_image_folder.py     批量加载图片
 │   ├── node_lora_loader.py      LoRA 加载器
@@ -205,7 +207,7 @@ comfyui-zzm/
     ├── resolution_preview.js    分辨率数值显示
     ├── prompt_list.js           提示词面板
     ├── prompt_combo.js          提示词组合面板
-    ├── prompt_link.js           多段提示词联结的动态输入口
+    ├── prompt_link.js           提示词合并的动态输入口
     ├── set_get_nodes.js         Set / Get 节点
     ├── zzm_brand.js             节点配色与中文标签
     ├── zzm_theme.mjs            配色主题

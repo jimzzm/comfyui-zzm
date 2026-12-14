@@ -7,7 +7,7 @@ zzm 工具箱 — ComfyUI 自定义节点合集
   ZZM Prompt List          多段提示词（逐条）
   ZZM Prompt List Batch    多段提示词·列表模式
   ZZM Prompt Combo         提示词组合（多行压成一段）
-  ZZM Prompt Link          多段提示词联结（连上就自动长槽）
+  ZZM Prompt Link          提示词合并（连上长槽，断开收回）
   ZZM_NODES_ImageFolder    批量加载图片（图像 / 遮罩 / 文件名 / 序号 / 总数）
   ZZM_NODES_LoraLoader     LoRA Loader
   ZZM_NODES_SaveImage      Save Image
@@ -104,7 +104,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ZZM Prompt List": "多段提示词（逐条）",
     "ZZM Prompt List Batch": "多段提示词·列表模式",
     "ZZM Prompt Combo": "提示词组合",
-    "ZZM Prompt Link": "多段提示词联结",
+    "ZZM Prompt Link": "提示词合并",
     "ZZM Audio Duration": "音频时长",
     **_AUS_NAME,
 }

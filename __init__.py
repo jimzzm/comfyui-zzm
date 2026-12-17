@@ -17,8 +17,9 @@ zzm 工具箱 — ComfyUI 自定义节点合集
 纯前端节点（web/js/set_get_nodes.js）：
   Set / Get                取值 / 赋值，跨节点传参不拉线
 
-提示词「逐条」模式的做法：包一层 PromptQueue.task_done，一条跑完存完再自动排下一条。
-对 ComfyUI 来说就是 N 个连续的独立任务，显存占用与单张出图相同，不随条数增长。
+提示词「逐条」模式的做法：包一层 PromptQueue.task_done，一条跑完先做段间
+GC / soft_empty_cache，再自动排下一条。对 ComfyUI 来说就是 N 个连续的独立任务，
+显存峰值与单张出图一致（单张本身需在显存上限内）。
 
 前端资源统一挂在 web/ 下，由 WEB_DIRECTORY 注册为 /extensions/comfyui-zzm/。
 目录名必须保持 ASCII（本目录 2026-11-11 定为 `comfyui-zzm`，与 GitHub 仓库同名）：

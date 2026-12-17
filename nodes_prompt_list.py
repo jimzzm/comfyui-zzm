@@ -7,14 +7,14 @@
 #   列表累积驻留到最后一个节点结束。条数一多（尤其带放大的工作流）必爆显存。
 #
 # 这里的做法：每次只让一条提示词通过，跑完整条工作流 → 存图 → 释放，
-# 然后在 PromptQueue.task_done 里自动把下一条排进队列。
-# 对 ComfyUI 来说就是 N 个连续的独立任务，显存占用与单张出图完全相同。
+# 然后在 PromptQueue.task_done 里先做段间 GC / soft_empty_cache，再把下一条排进队列。
+# 对 ComfyUI 来说就是 N 个连续的独立任务，显存峰值与单张出图一致。
 # ---------------------------------------------------------------------------
 import copy
+import gc
 import re
 import threading
 import time
-import uuid
 
 MODE_AUTO = "自动（空行优先，无空行按换行）"
 MODE_BLANK = "空行分段"
@@ -34,6 +34,24 @@ _HOOK_INSTALLED = False
 # ---------------------------------------------------------------------------
 # 队列钩子：一条跑完，自动排下一条
 # ---------------------------------------------------------------------------
+def _cleanup_between_prompts():
+    """模拟主循环在两条独立任务之间会做的显存/内存清理。
+
+    在 PromptQueue.task_done 里立刻排下一条时，ComfyUI 主循环下一轮会直接
+    取到新任务并 continue，跳过 running 为空时的 gc.collect() + soft_empty_cache()。
+    大模型工作流（如 MOSS）第二条会沿用第一条残留的循环引用和显存块，容易 OOM。
+    """
+    try:
+        gc.collect()
+    except Exception:
+        pass
+    try:
+        import comfy.model_management as model_management
+        model_management.soft_empty_cache()
+    except Exception as e:
+        print(f"[AI-zzm] 段间显存清理失败（继续排队）: {e}")
+
+
 def _queue_next(queue, item):
     prompt_id = item[1]
     with _STATE_LOCK:
@@ -47,6 +65,10 @@ def _queue_next(queue, item):
         print(f"\033[34m[AI-zzm] 全部完成：{total} 条已依次执行完毕\033[0m", flush=True)
         return
 
+    _cleanup_between_prompts()
+    # 续排必须沿用同一条 prompt_id：新版前端按「前端提交时登记的 prompt_id」判断任务归属，
+    # 服务端另外造新 prompt_id 会被当成后台外来任务，导致第 2 条起不显示节点预览/进度/保存结果。
+    # 复用 prompt_id 后前端仍把它当作当前这次运行，预览与节点输出都会正常刷新。
     prompt = copy.deepcopy(state["prompt"])
     node = prompt.get(state["node_id"])
     if not isinstance(node, dict):
@@ -64,7 +86,7 @@ def _queue_next(queue, item):
     except Exception:
         number = 0
 
-    queue.put((number, str(uuid.uuid4()), prompt, extra_data, item[4], sensitive))
+    queue.put((number, prompt_id, prompt, extra_data, item[4], sensitive))
     print(f"\033[34m[AI-zzm] 已排队第 {nxt}/{total} 条\033[0m", flush=True)
 
 
@@ -216,7 +238,7 @@ def _preview(out, head=20):
 # 多段提示词：逐条模式（默认，推荐）
 # ---------------------------------------------------------------------------
 class PromptList:
-    """每次只输出一条，跑完自动排下一条 —— 显存占用与单张出图一致。"""
+    """每次只输出一条，跑完清理显存并自动排下一条 —— 峰值与单张出图一致。"""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -249,8 +271,9 @@ class PromptList:
     CATEGORY = "⚡ zzm工具箱"
     SEARCH_ALIASES = ["zzm", "prompt list", "多段提示词", "批量提示词"]
     DESCRIPTION = (
-        "逐条模式：每次只把一段送进工作流，整条链跑完存完图，内核自动排下一段。\n"
-        "· 一次点击 = 依次出 N 张，每张独立执行，显存/内存不累积（58 条也不会爆）\n"
+        "逐条模式：每次只把一段送进工作流，整条链跑完存完图，段间释放显存后自动排下一段。\n"
+        "· 一次点击 = 依次出 N 张，每张独立执行并做段间 GC / 显存缓存清理\n"
+        "· 单张峰值仍取决于工作流本身；若单张已贴近显存上限，请先降分辨率或步数\n"
         "· 某一条失败或你点了取消，队列就停在那里，不会继续往下排\n"
         "· 「当前索引」可以从中间开始跑；「序号」输出可接「保存图片」等需要当前条号的节点\n"
         "· 分隔方式：自动（默认，有空行按空行、没空行按换行）/ 空行 / 每行一段 / 空格 / 自定义"

@@ -8,6 +8,7 @@ zzm 工具箱 — ComfyUI 自定义节点合集
   ZZM Prompt List Batch    多段提示词·列表模式
   ZZM Prompt Combo         提示词组合（多行压成一段）
   ZZM Prompt Link          提示词合并（连上长槽，断开收回）
+  ZZM_RelightCanvas        打光画布（画形状 → 局部打光 / 压暗 / 丁达尔光柱）
   ZZM_NODES_ImageFolder    批量加载图片（图像 / 遮罩 / 文件名 / 序号 / 总数）
   ZZM_NODES_LoraLoader     LoRA Loader
   ZZM_NODES_SaveImage      Save Image
@@ -80,6 +81,7 @@ from .nodes_mask_fill_holes import MaskFillHoles
 from .nodes_prompt_list import PromptList, PromptListBatch, install_queue_hook
 from .nodes_prompt_combo import PromptCombo
 from .nodes_prompt_link import PromptLink
+from .nodes_relight_canvas import RelightCanvas
 from .nodes_audio_duration import AudioDuration
 from .ausport import NODE_CLASS_MAPPINGS as _AUS_MAP
 from .ausport import NODE_DISPLAY_NAME_MAPPINGS as _AUS_NAME
@@ -94,6 +96,7 @@ NODE_CLASS_MAPPINGS = {
     "ZZM Prompt List Batch": PromptListBatch,
     "ZZM Prompt Combo": PromptCombo,
     "ZZM Prompt Link": PromptLink,
+    "ZZM_RelightCanvas": RelightCanvas,
     "ZZM Audio Duration": AudioDuration,
     **_AUS_MAP,
 }
@@ -105,6 +108,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ZZM Prompt List Batch": "多段提示词·列表模式",
     "ZZM Prompt Combo": "提示词组合",
     "ZZM Prompt Link": "提示词合并",
+    "ZZM_RelightCanvas": "打光画布",
     "ZZM Audio Duration": "音频时长",
     **_AUS_NAME,
 }

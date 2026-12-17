@@ -35,6 +35,7 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 多段提示词·列表模式          | `ZZM Prompt List Batch` | 一次把 N 条全展开（会占显存）            |
 | 提示词组合               | `ZZM Prompt Combo`      | 多行提示词压成一段，单输出、不排队           |
 | 提示词合并               | `ZZM Prompt Link`       | 连线拼提示词，连一个自动长一个（最多 20）       |
+| 打光画布                | `ZZM_RelightCanvas`     | 以照片为底画形状，局部打光 / 压暗 / 光柱    |
 | 批量加载图片             | `ZZM_NODES_ImageFolder` | 打开这台电脑任意文件夹，批量出图         |
 | LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词输出            |
 | 保存图片                | `ZZM_NODES_SaveImage`   | 存图，可沿用源文件名、写说明文字            |
@@ -120,6 +121,16 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 
 跟「提示词组合」的区别：那个在一个节点里多行编辑；这个是把画布上的提示词节点连过来拼。
 
+## 打光画布
+
+以照片为底图，在画面上画形状做局部调光，类似达芬奇 Power Window 的低配版。左侧画布、右侧单列参数，层标签一行 10 个、满 10 个自动换第二排。
+
+- **工具**：选择 / 矩形 / 椭圆 / 光柱（丁达尔光束）/ 曲线。画完保持当前工具可连续画，`Esc` 回选择。
+- **操作**：拖形状移动；选中后拖圆点改大小 / 光柱方向 / 曲线顶点；右侧 `↑ ↓` 调叠加顺序，`⧉` 复制，`✕` 删除；方向键微调（`Shift` 加速），`Delete` 删除当前层。
+- **调光参数**：曝光（EV）、色温、色调、对比、伽马、发光、羽化、强度；光柱独有渐隐 / 宽度，矩形和椭圆可设角度。滑块右边的数字可直接输入，回车确认。
+- **选项**：光色、混合方式（正常 / 滤色 / 相加 / 正片叠底 / 柔光 / 叠加）、反相（把效果作用到形状以外，椭圆 + 压暗 + 反相 = 暗角）；曲线可关闭平滑。
+- **输出**：接收 `IMAGE`，返回处理后的 `IMAGE`；所有层保存在 `layers` 参数里，跟随工作流序列化。
+
 ## 批量加载图片
 
 打开这台电脑上任意一个文件夹，勾选后批量出图。面板上直接看缩略图，鼠标在图上停一秒会放大预览。
@@ -195,6 +206,7 @@ comfyui-zzm/
 ├── nodes_prompt_list.py         多段提示词 ×2
 ├── nodes_prompt_combo.py        提示词组合
 ├── nodes_prompt_link.py         提示词合并
+├── nodes_relight_canvas.py      打光画布
 ├── ausport/
 │   ├── node_image_folder.py     批量加载图片
 │   ├── node_lora_loader.py      LoRA 加载器

@@ -37,7 +37,7 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 提示词合并               | `ZZM Prompt Link`       | 连线拼提示词，连一个自动长一个（最多 20）       |
 | 打光画布                | `ZZM_RelightCanvas`     | 以照片为底画形状，局部打光 / 压暗 / 光柱    |
 | 批量加载图片             | `ZZM_NODES_ImageFolder` | 打开这台电脑任意文件夹，批量出图         |
-| LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词输出            |
+| LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词与 Tela 栈输出     |
 | 保存图片                | `ZZM_NODES_SaveImage`   | 存图，可沿用源文件名、写说明文字            |
 | 设置 (Set) / 获取 (Get) | 纯前端                     | 跨节点传参，不用拉长线                 |
 
@@ -153,12 +153,16 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 
 ## LoRA 加载器
 
-多 LoRA 叠加，强度可单独调，额外输出触发词。
+多 LoRA 叠加，强度可单独调，额外输出触发词和 Tela 的 LoRA 栈。**模型可以不接**——只当 Tela LoRA 栈用时不用接任何模型。
 
 | 输出        | 说明                  |
 | --------- | ------------------- |
 | 模型 / CLIP | 打过 LoRA 的           |
 | 触发词       | 所选 LoRA 的触发词，按分隔符拼接 |
+| Tela      | `MIE_TELA_LORA_STACK`：启用行转成 `(路径, 强度, mode)`，直接接 Mie-Tela 节点的 `lora_stack` |
+
+每行有一个 `branch / fold / ref / auto` 适配方式下拉（默认 auto），只被 **Tela** 输出使用，不影响模型 / CLIP 的 patch；
+Tela 用单强度，忽略「分开设置模型 / CLIP 强度」里的 CLIP 强度，强度为 0 和停用的行不进栈。行数据里多存一个 `mode` 字段，老工作流没有它按 auto 处理。
 
 ## 保存图片
 

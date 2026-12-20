@@ -40,6 +40,7 @@ import {
   importNeedsSeparateStrengths,
   importSummary,
   isScrubbing,
+  LORA_MODES,
   loaderLoraEntries,
   loraFolders,
   loraPickerEntries,
@@ -365,6 +366,10 @@ function installStyles() {
   .zzmaus-lora-step button { flex: 1 1 0; border: none; background: transparent; color: var(--zzm-dim,#b0b4ba);
     cursor: pointer; padding: 0; display: grid; place-items: center; }
   .zzmaus-lora-step button:hover { color: ${BRAND}; background: rgba(255,255,255,.05); }
+  .zzmaus-lora-mode { width: 62px; height: 24px; border: 1px solid var(--zzm-line,#43484e); border-radius: 5px;
+    background: var(--zzm-chip-bg,#2e3135); color: inherit; font: 600 11px system-ui; padding: 0 4px;
+    flex: none; outline: none; cursor: pointer; }
+  .zzmaus-lora-mode:focus { border-color: ${BRAND}; }
   .zzmaus-lora-info { width: 24px; height: 24px; border: 1px solid var(--zzm-line,#43484e); border-radius: 5px;
     background: var(--zzm-chip-bg,#2e3135); color: var(--zzm-dim,#b0b4ba); cursor: pointer; flex: none;
     font: 700 11.5px system-ui; }
@@ -951,6 +956,31 @@ function strengthBox(state, index, key) {
   box.append(input, steps);
   applyRangeTint(input, state.rows[index], key);
   return box;
+}
+
+// 每行的 Tela 适配方式（branch / fold / ref / auto），只有第四个输出「Tela」用它；
+// 给 ComfyUI 的模型 / CLIP 打 patch 时这个值不参与任何计算。
+function modeSelect(state, index) {
+  const select = el("select", "zzmaus-lora-mode");
+  select.title = "Tela 适配方式：branch 分支叠加 / fold 折叠进权重 / ref 参考专用 / auto 自动"
+    + "（只影响「Tela」输出，接 Mie-Tela 节点时用）";
+  select.setAttribute("aria-label", "Tela 适配方式");
+  for (const mode of LORA_MODES) {
+    const option = el("option");
+    option.value = mode;
+    option.textContent = mode;
+    select.append(option);
+  }
+  const current = state.rows[index]?.mode;
+  select.value = LORA_MODES.includes(current) ? current : "auto";
+  select.addEventListener("change", () => {
+    const rows = state.rows.map((entry, i) =>
+      i === index ? { ...entry, mode: LORA_MODES.includes(select.value) ? select.value : "auto" } : entry
+    );
+    commitRows(state, rows, { record: true });
+  });
+  select.addEventListener("keydown", keepKeyInField);
+  return select;
 }
 
 // ---------- picker ----------
@@ -2921,6 +2951,7 @@ function renderRows(state) {
 
     rowElement.append(grip, toggle, name, strengthBox(state, index, "strength"));
     if (!linked(state)) rowElement.append(strengthBox(state, index, "strength_clip"));
+    rowElement.append(modeSelect(state, index));
 
     const info = el("button", "zzmaus-lora-info", "i");
     info.type = "button";

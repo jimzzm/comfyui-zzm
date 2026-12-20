@@ -13,6 +13,9 @@ export const FINE_STEP = 0.01;
 export const SCRUB_PIXELS_PER_STEP = 4;
 export const SCRUB_DEAD_ZONE = 3;
 export const MAX_ROWS = 64;
+// Tela's per-row apply modes (Mie-Tela lora_modes); "auto" is resolved by the
+// plugin from the checkpoint header. Only the MIE_TELA_LORA_STACK output uses it.
+export const LORA_MODES = ["branch", "fold", "ref", "auto"];
 
 let rowSerial = 0;
 
@@ -35,6 +38,7 @@ export function newRow() {
     strength_clip: 1,
     enabled: true,
     triggers: "",
+    mode: "auto",
   };
 }
 
@@ -49,6 +53,7 @@ export function normalizeRows(parsed) {
       row.strength_clip = roundStrength(entry.strength_clip ?? row.strength);
       row.enabled = entry.enabled !== false;
       row.triggers = typeof entry.triggers === "string" ? entry.triggers : "";
+      row.mode = LORA_MODES.includes(entry.mode) ? entry.mode : "auto";
       const group = groupName(entry.group);
       if (group) row.group = group;
       if (group && entry.group_off === true) row.group_off = true;
@@ -907,13 +912,14 @@ const cleanStrength = (value, fallback = 1) => {
   return roundStrength(Number.isFinite(number) ? number : fallback);
 };
 
-function entry(name, strength, strengthClip, enabled = true, triggers = "") {
+function entry(name, strength, strengthClip, enabled = true, triggers = "", mode = "auto") {
   return {
     name: String(name),
     strength: cleanStrength(strength),
     strength_clip: cleanStrength(strengthClip, cleanStrength(strength)),
     enabled: enabled !== false,
     triggers: String(triggers ?? ""),
+    mode: LORA_MODES.includes(mode) ? mode : "auto",
   };
 }
 
@@ -980,7 +986,7 @@ export function loaderLoraEntries(nodeLike) {
         .filter((row) => row && typeof row === "object" && row.name)
         .map((row) => entry(row.name, row.strength,
                             row.strength_clip ?? row.strength,
-                            row.enabled !== false && !row.group_off, row.triggers));
+                            row.enabled !== false && !row.group_off, row.triggers, row.mode));
     } catch {
       return [];
     }

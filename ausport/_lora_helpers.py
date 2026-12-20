@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ except ImportError:  # pragma: no cover - only outside ComfyUI
     folder_paths = None
 
 STRENGTH_LIMIT = 10.0
+# 每行的 Tela（Mie-Tela 插件）适配方式；auto 交给插件读 checkpoint 文件头决定。
+LORA_MODES = ("branch", "fold", "ref", "auto")
 _THUMB_SUFFIXES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp",
                    ".png", ".jpg", ".jpeg", ".webp")
 # The hover preview shows at 400 px at most; a little more keeps it sharp on
@@ -33,6 +36,12 @@ def clamp_strength(value: Any, fallback: float = 1.0) -> float:
     except (TypeError, ValueError):
         return fallback
     return max(-STRENGTH_LIMIT, min(STRENGTH_LIMIT, number))
+
+
+def clean_mode(value: Any) -> str:
+    """Only the four modes Tela accepts; anything else (old rows, typos) is auto."""
+    mode = str(value or "").strip()
+    return mode if mode in LORA_MODES else "auto"
 
 
 def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
@@ -69,6 +78,7 @@ def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
                 "strength_clip": clamp_strength(entry.get("strength_clip", strength), strength),
                 "enabled": enabled,
                 "triggers": str(entry.get("triggers") or "").strip(),
+                "mode": clean_mode(entry.get("mode")),
             }
         )
     return rows
@@ -350,6 +360,18 @@ def unreadable_lora_message(name: str, reason: str, detail: str = "") -> str:
     return f"{message} Technical details: {detail}" if detail else message
 
 
+def strict_missing_message(row_name: str, exc: Exception) -> str:
+    # Strict is the default: rendering without a LoRA the graph asked for is
+    # worse than not rendering, above all for scripted / agent-driven runs.
+    return (
+        f"LoRA Loader: '{row_name}' - {exc} Stop on missing LoRA is on "
+        "(the default), so the run stopped instead of rendering without it. "
+        "Fix or remove the row, or turn '缺文件时停止' off in the "
+        "node's settings menu (the gear icon on the node) to warn and skip "
+        "instead; in API graphs that is on_missing: skip."
+    )
+
+
 def apply_lora_stack(
     model, clip, rows: list[dict[str, Any]], on_missing: str = "报错", missing: list | None = None
 ):
@@ -371,16 +393,7 @@ def apply_lora_stack(
             path = resolve_lora_path(row["name"])
         except ValueError as exc:
             if on_missing != "跳过":
-                # Strict is the default: rendering without a LoRA the graph
-                # asked for is worse than not rendering, above all for scripted
-                # and agent-driven runs that would happily judge the result.
-                raise ValueError(
-                    f"LoRA Loader: '{row['name']}' - {exc} Stop on missing LoRA is on "
-                    "(the default), so the run stopped instead of rendering without it. "
-                    "Fix or remove the row, or turn '缺文件时停止' off in the "
-                    "node's settings menu (the gear icon on the node) to warn and skip "
-                    "instead; in API graphs that is on_missing: skip."
-                )
+                raise ValueError(strict_missing_message(row["name"], exc))
             _warn_missing(row["name"], str(exc))
             if missing is not None:
                 missing.append(row)
@@ -417,9 +430,53 @@ def stack_fingerprint(rows: list[dict[str, Any]]) -> str:
         except (ValueError, OSError):
             identity = "missing"
         parts.append(
-            f"{row['name']}|{row['strength']}|{row['strength_clip']}|{row['enabled']}|{identity}"
+            f"{row['name']}|{row['strength']}|{row['strength_clip']}|{row['enabled']}|{row['mode']}|{identity}"
         )
     return ";".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Tela（Mie-Tela 插件）的 LoRA 栈
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class TelaLoRA:
+    """A row in Tela's ``MIE_TELA_LORA_STACK``.
+
+    Mie-Tela's ``lora_modes.lora_arguments`` only reads ``.path`` / ``.strength`` /
+    ``.mode`` and calls ``.argument()`` (and ``dataclasses.replace(..., mode=...)``
+    for auto), so this duck-typed twin plugs straight into its lora_stack inputs
+    without importing the plugin.
+    """
+
+    path: Path
+    strength: float
+    mode: str = "branch"
+
+    def argument(self) -> str:
+        # Same layout its CLI takes: path:strength:mode (e.g. "x.safetensors:1:fold").
+        return f"{self.path}:{self.strength:g}:{self.mode}"
+
+
+def collect_tela_stack(rows: list[dict[str, Any]], missing: list[dict[str, Any]] | tuple = ()) -> tuple:
+    """Enabled, non-zero rows as Tela's (path, strength, mode) entries, in row order.
+
+    Rows whose file is gone (``missing``) or unresolvable are dropped; Tela uses
+    one strength per LoRA, so ``strength_clip`` is not consulted.
+    """
+    gone = {id(row) for row in missing}
+    entries: list[TelaLoRA] = []
+    for row in rows:
+        if id(row) in gone or not row.get("enabled", True):
+            continue
+        if row.get("strength", 0) == 0:
+            continue
+        try:
+            path = resolve_lora_path(row["name"])
+        except ValueError:
+            continue
+        entries.append(TelaLoRA(path.resolve(), row["strength"], row.get("mode", "auto")))
+    return tuple(entries)
 
 
 def read_safetensors_metadata(path: Path) -> dict[str, Any]:

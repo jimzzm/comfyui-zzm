@@ -6,11 +6,14 @@ from ._execution_helpers import ignore_extra_inputs
 from ._lora_helpers import (
     MISSING_MODES,
     apply_lora_stack,
+    collect_tela_stack,
     collect_trigger_words,
     missing_lora_rows,
     parse_lora_stack,
     register_lora_routes,
+    resolve_lora_path,
     stack_fingerprint,
+    strict_missing_message,
     unreadable_lora_message,
     unreadable_lora_rows,
 )
@@ -19,18 +22,21 @@ from ._lora_helpers import (
 class ZZMLoraLoader:
     CATEGORY = "⚡ zzm工具箱"
     DESCRIPTION = (
-        "用一个紧凑的节点管一整栈 LoRA。每行有开关、可搜索的选择、模型/CLIP 强度拖动条，\n名字后面还有一条以 0 为中心的强度条；所有启用行的触发词会合并成一个字符串输出。\n· 强度条旁的 ▤ 可以保存/套用整套模板\n· 齿轮菜单里能把模型链上（上游和下游）的 LoRA 加载器一并吸收进来\n· 文件被挪走会按文件名找回；真找不到默认在采样前报错并指出文件名"
+        "用一个紧凑的节点管一整栈 LoRA。每行有开关、可搜索的选择、模型/CLIP 强度拖动条，\n名字后面还有一条以 0 为中心的强度条；所有启用行的触发词会合并成一个字符串输出。\n"
+        "· 每行可设置 Tela 适配方式，第四个输出「Tela」可直接接 Mie-Tela 节点的 lora_stack；不接模型也能运行\n"
+        "· 强度条旁的 ▤ 可以保存/套用整套模板\n"
+        "· 齿轮菜单里能把模型链上（上游和下游）的 LoRA 加载器一并吸收进来\n"
+        "· 文件被挪走会按文件名找回；真找不到默认在采样前报错并指出文件名"
     )
     SEARCH_ALIASES = [
         "lora", "lora stack", "lora loader", "trigger words",
-        "strength bars", "import loras", "zzmaus", "zzm",
+        "strength bars", "import loras", "zzmaus", "zzm", "tela", "mietela",
     ]
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MODEL", {"tooltip": "The diffusion model the LoRA stack patches."}),
                 "loras": (
                     "STRING",
                     {
@@ -44,6 +50,13 @@ class ZZMLoraLoader:
                 ),
             },
             "optional": {
+                # Optional so the node also works as a pure Tela LoRA stack
+                # (MIE_TELA_LORA_STACK output) without a ComfyUI model; keep
+                # this order so the input slots stay model, clip as before.
+                "model": (
+                    "MODEL",
+                    {"tooltip": "The diffusion model the LoRA stack patches. Leave unconnected to use the node as a Tela LoRA stack only."},
+                ),
                 "clip": ("CLIP", {"tooltip": "Optional CLIP to patch; without it, CLIP strengths are ignored."}),
                 "trigger_separator": (
                     "STRING",
@@ -74,30 +87,51 @@ class ZZMLoraLoader:
             },
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "STRING")
+    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "MIE_TELA_LORA_STACK")
     # "triggers", not "trigger_words": output links ride slot indices, so the
     # label is free to be short - and the narrow name is what leaves room for
     # the control cluster floating in the slot band on the frontend.
-    RETURN_NAMES = ("模型", "CLIP", "触发词")
+    RETURN_NAMES = ("模型", "CLIP", "触发词", "Tela")
     OUTPUT_TOOLTIPS = (
         "The model with every enabled LoRA applied in row order.",
         "The CLIP with every enabled LoRA applied in row order.",
         "Enabled rows' trigger words, deduplicated and joined with "
         "trigger_separator (set in the gear menu). A row skipped for a "
         "missing file adds none.",
+        "Enabled rows as Tela's lora_stack (path, strength, mode), for "
+        "Mie-Tela nodes. Ignores strength_clip and skips strength 0.",
     )
     FUNCTION = "load_loras"
 
-    def load_loras(self, model, loras: str, clip=None, trigger_separator=", ", on_missing="报错"):
+    def load_loras(self, model=None, loras: str = "", clip=None, trigger_separator=", ", on_missing="报错"):
         rows = parse_lora_stack(loras)
         missing: list[dict] = []
-        model, clip = apply_lora_stack(model, clip, rows, on_missing=on_missing, missing=missing)
+        if model is not None:
+            model, clip = apply_lora_stack(model, clip, rows, on_missing=on_missing, missing=missing)
+        else:
+            # No model connected: nothing to patch. Still apply the same
+            # missing-file policy so skip mode drops those rows' triggers too.
+            clip = None
+            for row in rows:
+                if not row["enabled"] or row["strength"] == 0:
+                    continue
+                try:
+                    resolve_lora_path(row["name"])
+                except ValueError as exc:
+                    if on_missing != "跳过":
+                        raise ValueError(strict_missing_message(row["name"], exc))
+                    missing.append(row)
         # A row skipped for a missing file loaded nothing, so its words stay
         # out of the prompt. A row parked at strength 0 keeps them on purpose
         # (see the node docs): comparing with and without it changes only
         # the weights.
         worded = [row for row in rows if not any(row is gone for gone in missing)]
-        return model, clip, collect_trigger_words(worded, str(trigger_separator))
+        return (
+            model,
+            clip,
+            collect_trigger_words(worded, str(trigger_separator)),
+            collect_tela_stack(rows, missing),
+        )
 
     @classmethod
     @ignore_extra_inputs

@@ -32,7 +32,7 @@ const LIST_MAX_H = 1200;     // 列表最高 1200px，再多的行在内部滚�
 const LINE_H = 18;           // 与 CSS 的 line-height 一致
 const TA_CHROME = 14;        // 文本区上下 padding 6×2 + 边框 1×2
 const MIN_LINES = 1;
-const MAX_LINES = 10;
+const MAX_LINES = 20;
 const DEFAULT_LINES = 2;     // 每列默认 2 行高
 
 // ---------------------------------------------------------------------------
@@ -432,11 +432,11 @@ function buildRow(node, root, row, total) {
   return card;
 }
 
-// 行数控件：数字 + 上下箭头，点一次一行（1–10）。
+// 行数控件：数字 + 上下箭头，点一次一行（1–20）。
 // 手感对齐 LoRA 强度那种原生数值框 —— 不用拖，点得准。
 function buildLinesControl(node, row, ta) {
   const box = el("div", "zzm-combo-lines");
-  box.title = "列高度（1–10 行），点箭头每次调一行";
+  box.title = "列高度（1–20 行），点箭头每次调一行";
 
   const input = el("input", "zzm-combo-lines-input");
   input.type = "text";

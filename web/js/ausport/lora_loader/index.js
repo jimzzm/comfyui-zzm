@@ -3326,7 +3326,9 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
 
   renderRows(state);
   refreshAvailable(state);
-  node.setSize?.([Math.max(336, node.size?.[0] || 336), node.computeSize?.()[1] || 220]);
+  // 新节点默认宽度：给行尾的 Tela 适配方式下拉留位置（408），框里的卡片不动（336）。
+  const startWidth = box ? 336 : 408;
+  node.setSize?.([Math.max(startWidth, node.size?.[0] || startWidth), node.computeSize?.()[1] || 220]);
   liveCards.add(state);
   ensureRedrawHook();
   watchSelections();

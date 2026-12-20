@@ -161,6 +161,9 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 触发词       | 所选 LoRA 的触发词，按分隔符拼接 |
 | Tela      | `MIE_TELA_LORA_STACK`：启用行转成 `(路径, 强度, mode)`，直接接 Mie-Tela 节点的 `lora_stack` |
 
+左侧可选输入 `stack`（同类型 `MIE_TELA_LORA_STACK`）用来串接上游 Tela 栈（Mie-Tela 的 `Tela Add LoRA` 或另一个本节点），
+拼接顺序与 Mie-Tela 自己一致：**上游在前，本节点的行接在后面**。
+
 每行有一个 `branch / fold / ref / auto` 适配方式下拉（默认 auto），只被 **Tela** 输出使用，不影响模型 / CLIP 的 patch；
 Tela 用单强度，忽略「分开设置模型 / CLIP 强度」里的 CLIP 强度，强度为 0 和停用的行不进栈。行数据里多存一个 `mode` 字段，老工作流没有它按 auto 处理。
 

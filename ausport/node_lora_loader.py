@@ -23,7 +23,7 @@ class ZZMLoraLoader:
     CATEGORY = "⚡ zzm工具箱"
     DESCRIPTION = (
         "用一个紧凑的节点管一整栈 LoRA。每行有开关、可搜索的选择、模型/CLIP 强度拖动条，\n名字后面还有一条以 0 为中心的强度条；所有启用行的触发词会合并成一个字符串输出。\n"
-        "· 每行可设置 Tela 适配方式，第四个输出「Tela」可直接接 Mie-Tela 节点的 lora_stack；不接模型也能运行\n"
+        "· 每行可设置 Tela 适配方式；不接模型也能运行。Tela 栈可把上游 stack 接进来串成一条链\n"
         "· 强度条旁的 ▤ 可以保存/套用整套模板\n"
         "· 齿轮菜单里能把模型链上（上游和下游）的 LoRA 加载器一并吸收进来\n"
         "· 文件被挪走会按文件名找回；真找不到默认在采样前报错并指出文件名"
@@ -84,6 +84,18 @@ class ZZMLoraLoader:
                         ),
                     },
                 ),
+                # Same name and type Mie-Tela's own Tela Add LoRA uses for
+                # chaining; an optional link, so it sits after the two model
+                # slots and never shifts their slot indices.
+                "stack": (
+                    "MIE_TELA_LORA_STACK",
+                    {
+                        "tooltip": (
+                            "Upstream Tela LoRA stack (Tela Add LoRA or another "
+                            "loader's Tela output) to put in front of this node's rows."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -98,12 +110,13 @@ class ZZMLoraLoader:
         "Enabled rows' trigger words, deduplicated and joined with "
         "trigger_separator (set in the gear menu). A row skipped for a "
         "missing file adds none.",
-        "Enabled rows as Tela's lora_stack (path, strength, mode), for "
-        "Mie-Tela nodes. Ignores strength_clip and skips strength 0.",
+        "Incoming Tela stack followed by enabled rows as Tela's lora_stack "
+        "(path, strength, mode), for Mie-Tela nodes. Ignores strength_clip "
+        "and skips strength 0.",
     )
     FUNCTION = "load_loras"
 
-    def load_loras(self, model=None, loras: str = "", clip=None, trigger_separator=", ", on_missing="报错"):
+    def load_loras(self, model=None, loras: str = "", clip=None, trigger_separator=", ", on_missing="报错", stack=None):
         rows = parse_lora_stack(loras)
         missing: list[dict] = []
         if model is not None:
@@ -126,11 +139,14 @@ class ZZMLoraLoader:
         # (see the node docs): comparing with and without it changes only
         # the weights.
         worded = [row for row in rows if not any(row is gone for gone in missing)]
+        # Same order Mie-Tela's own Tela Add LoRA builds: the incoming stack
+        # first, this node's rows appended after it.
+        tela_stack = tuple(stack or ()) + collect_tela_stack(rows, missing)
         return (
             model,
             clip,
             collect_trigger_words(worded, str(trigger_separator)),
-            collect_tela_stack(rows, missing),
+            tela_stack,
         )
 
     @classmethod

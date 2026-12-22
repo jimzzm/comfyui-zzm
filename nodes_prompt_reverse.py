@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from . import prompt_reverse_postprocess as pp
@@ -22,6 +24,65 @@ UNLOAD_OPTIONS = [UNLOAD_RESIDENT, UNLOAD_BOTH, UNLOAD_AFTER]
 
 # 模型常驻：llama-server 子进程在两次运行之间保持存活，下次同一模型/上下文直接复用
 _RESIDENT = {"key": None, "srv": None, "info": None}
+
+# 节点内结果备忘：ComfyUI 默认的 RAMPressureCache 在内存/显存吃紧时会把上一次的缓存结果
+# （包括本节点输出的提示词）整个驱逐掉，即使输入完全相同、种子固定，下一轮也会重新执行本节点。
+# 这里只保存最近几组很小的文本结果（不落盘，重启 ComfyUI 清空），作为 ComfyUI 缓存的兜底。
+_RESULT_MEMO = OrderedDict()
+_RESULT_MEMO_MAX = 4
+_MEMO_LOCK = threading.Lock()
+
+
+def _memo_put(key: str, value):
+    with _MEMO_LOCK:
+        _RESULT_MEMO[key] = value
+        _RESULT_MEMO.move_to_end(key)
+        while len(_RESULT_MEMO) > _RESULT_MEMO_MAX:
+            _RESULT_MEMO.popitem(last=False)
+
+
+def _memo_get(key: str):
+    with _MEMO_LOCK:
+        value = _RESULT_MEMO.get(key)
+        if value is not None:
+            _RESULT_MEMO.move_to_end(key)
+        return value
+
+
+def _signature_payload(mode, skill, model, temperature, top_p, top_k, seed, max_tokens,
+                       ctx_size, retries, prefix, suffix, unload_policy, precise,
+                       原始提示词, 补充说明) -> str:
+    sk = skills_mod.get_skill(skill)
+    body = (sk or {}).get("body", "") or ""
+    return "\x1f".join(str(x) for x in (
+        mode, skill, hashlib.sha256(body.encode("utf-8")).hexdigest(), model,
+        temperature, top_p, top_k, seed, max_tokens, ctx_size, retries,
+        prefix, suffix, unload_policy, bool(precise), 原始提示词, 补充说明,
+    ))
+
+
+def _image_digest(image) -> str:
+    if image is None:
+        return "none"
+    try:
+        t = image.detach()
+        if hasattr(t, "is_cuda") and t.is_cuda:
+            t = t.cpu()
+        t = t.contiguous()
+        h = hashlib.sha256()
+        h.update(str(tuple(t.shape)).encode("ascii"))
+        h.update(str(t.dtype).encode("ascii"))
+        try:
+            buf = t.numpy().tobytes()
+        except Exception:
+            buf = t.float().numpy().tobytes()
+        h.update(buf)
+        return h.hexdigest()
+    except Exception:
+        try:
+            return hashlib.sha256(repr(image).encode("utf-8")).hexdigest()
+        except Exception:
+            return "unhashable"
 
 
 def _stop_resident():
@@ -84,7 +145,7 @@ class PromptReverseOptimize:
                 "top_k": ("INT", {"display_name": "top_k", "default": 20, "min": 0, "max": 100, "step": 1}),
                 "seed": ("INT", {"display_name": "种子", "default": 0, "min": 0, "max": 0xFFFFFFFF,
                     "control_after_generate": "fixed",
-                    "tooltip": "生成后控制=fixed（固定）时，相同输入再次运行会直接复用上次结果；改成 randomize/increment/decrement 才会每次改种子重新反推"}),
+                    "tooltip": "生成后控制=fixed（固定）时，相同输入在本进程内再次运行会直接复用上次结果（ComfyUI 内存不足清掉缓存也能命中）；改任何输入、改种子或重启 ComfyUI 才会重新反推"}),
                 "max_tokens": ("INT", {"display_name": "最大生成长度", "default": 900, "min": 128, "max": 4096, "step": 64,
                     "tooltip": "max_tokens：生成 token 上限"}),
                 "ctx_size": ("INT", {"display_name": "上下文长度", "default": 16384, "min": 4096, "max": 65536, "step": 1024}),
@@ -122,13 +183,10 @@ class PromptReverseOptimize:
         随机种子由前端生成后控制改成新的 seed 值，seed 改变 → 签名改变 → 正常重新执行；
         修改任何参数 / 技能正文 / 图片输入也会让缓存失效。
         """
-        sk = skills_mod.get_skill(skill)
-        body = (sk or {}).get("body", "") or ""
-        payload = "\x1f".join(str(x) for x in (
-            mode, skill, hashlib.sha256(body.encode("utf-8")).hexdigest(), model,
-            temperature, top_p, top_k, seed, max_tokens, ctx_size, retries,
-            prefix, suffix, unload_policy, bool(precise), 原始提示词, 补充说明,
-        ))
+        payload = _signature_payload(
+            mode, skill, model, temperature, top_p, top_k, seed, max_tokens,
+            ctx_size, retries, prefix, suffix, unload_policy, precise, 原始提示词, 补充说明,
+        )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     # -- backend plumbing ----------------------------------------------------
@@ -222,6 +280,15 @@ class PromptReverseOptimize:
             image=None, 原始提示词="", 补充说明=""):
         prompt, hint = 原始提示词, 补充说明
         t0 = time.time()
+        memo_key = hashlib.sha256((
+            _signature_payload(mode, skill, model, temperature, top_p, top_k, seed, max_tokens,
+                               ctx_size, retries, prefix, suffix, unload_policy, precise,
+                               原始提示词, 补充说明)
+            + "\x1f" + _image_digest(image)
+        ).encode("utf-8")).hexdigest()
+        hit = _memo_get(memo_key)
+        if hit is not None:
+            return hit
         report: list[str] = []
         sk = skills_mod.get_skill(skill)
         if skill not in ("none", skills_mod.NONE_LABEL, "", None) and sk is None:
@@ -268,7 +335,9 @@ class PromptReverseOptimize:
                 ok = words >= 80
                 report.append(f"words={words} total={time.time() - t0:.1f}s")
                 _end_note()
-                return (out, "\n".join(report))
+                result = (out, "\n".join(report))
+                _memo_put(memo_key, result)
+                return result
 
             # ================= reverse =================
             if image is None:
@@ -328,7 +397,9 @@ class PromptReverseOptimize:
                 report.append("[warn] " + w)
             report.append(f"words={words} total={time.time() - t0:.1f}s")
             _end_note()
-            return (final, "\n".join(report))
+            result = (final, "\n".join(report))
+            _memo_put(memo_key, result)
+            return result
         finally:
             try:
                 close()

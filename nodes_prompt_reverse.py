@@ -13,7 +13,7 @@ from .prompt_reverse_backends import (AUTO_MODEL, BIG_MODEL_MB, FIT_TARGET_BIG_M
                        LlamaServer, find_llama_server, free_comfy_vram, list_gguf_models, models_llm_dir,
                        resolve_mmproj_detail, resolve_model, resolve_model_choice, tensor_to_png_b64)
 
-CATEGORY = "⚡ zzm工具箱/提示词"
+CATEGORY = "⚡ zzm工具箱"
 
 UNLOAD_RESIDENT = "模型常驻"
 UNLOAD_BOTH = "运行前后卸载"

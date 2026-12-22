@@ -2,6 +2,9 @@
 comfyui_zzm_db.json
 comfyui_zzm_history.json
 
+# ---- 一键下载的 llama.cpp 运行时（大文件不入库）----
+bin/
+
 # ---- Python ----
 __pycache__/
 *.py[cod]

@@ -1,8 +1,8 @@
 # comfyui-zzm 工具箱
 
-一套自用的 ComfyUI 自定义节点，覆盖出图流程里最常手动操作的那几步：**算分辨率、批量喂提示词、从文件夹取图、挂 LoRA、按原名存图**。
+一套自用的 ComfyUI 自定义节点，覆盖出图流程里最常手动操作的那几步：**算分辨率、批量喂提示词、从文件夹取图、挂 LoRA、按原名存图、本地反推/优化提示词**。
 
-9 个后端节点 + 1 组纯前端节点（Set / Get）。除 ComfyUI 自带的 `torch` / `numpy` / `Pillow` 外**没有额外依赖**，不需要 `pip install`。
+12 个后端节点 + 1 组纯前端节点（Set / Get）。除 ComfyUI 自带的 `torch` / `numpy` / `Pillow` 外**没有额外依赖**，不需要 `pip install`；提示词反推与优化节点需要 llama.cpp，没有时会在一键下载安装。
 
 ## 安装
 
@@ -39,6 +39,7 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 | 批量加载图片             | `ZZM_NODES_ImageFolder` | 打开这台电脑任意文件夹，批量出图         |
 | LoRA 加载器            | `ZZM_NODES_LoraLoader`  | 多 LoRA 叠加，带触发词与 Tela 栈输出     |
 | 保存图片                | `ZZM_NODES_SaveImage`   | 存图，可沿用源文件名、写说明文字            |
+| 提示词反推与优化            | `ZZM_PromptReverseOptimize` | 本地 llama.cpp VLM 图片反推 / 提示词优化 |
 | 设置 (Set) / 获取 (Get) | 纯前端                     | 跨节点传参，不用拉长线                 |
 
 ---
@@ -120,6 +121,18 @@ git clone https://github.com/jimzzm/comfyui-zzm.git
 - 按 `文本1 → 2 → 3 …` 的数字顺序拼，`文本10` 排在 `文本9` 后面
 
 跟「提示词组合」的区别：那个在一个节点里多行编辑；这个是把画布上的提示词节点连过来拼。
+
+## 提示词反推与优化
+
+本地 VLM（llama.cpp）把参考图反推成可直接使用的英文提示词段落，也能把一段简短提示词优化成完整段落。全程本地，支持加载 Skill 与一键下载安装 llama.cpp。
+
+- **模式**：`反推`（图像 → 英文段落）/ `优化`（原始提示词，可选带图 → 英文段落）。
+- **技能**：下拉可选内置的 MOSS-Image / Qwen-Image 2.1 / Krea 2 / MiniMax H3 Image 官方 skill、GitHub 高赞·视觉锚点反推等；也支持把自定义 skill 放到 `ComfyUI/user/default/skills/<技能目录>/SKILL.md`。
+- **模型**：自动扫描 `ComfyUI/models/LLM/`（及 `extra_model_paths` 的 LLM 目录）里的 GGUF；视觉模型（mmproj）按模型元数据自动配对，不需要手动选。
+- **输出**：`提示词`（英文段落）、`运行报告`（模型 / 视觉模型 / llama.cpp build / 耗时 / 检查结果）。
+- **卸载策略**：`运行前后卸载`（默认，运行前腾显存、结束后卸载）、`运行后卸载`、`模型常驻`。
+- **种子**：带 `生成后控制`，默认 `fixed`；固定种子且输入不变时再次运行会直接复用上次结果，不重新反推。
+- **llama.cpp 一键安装**：检测不到 `llama-server` 时，节点底部会出现下载安装按钮；自动按 NVIDIA 驱动匹配 CUDA 版本（或 Vulkan / CPU），下载后安装到 `custom_nodes/comfyui-zzm/bin/llama/`。也可以用环境变量 `LLAMA_SERVER_EXE` 指向现有 `llama-server.exe`。
 
 ## 打光画布
 
@@ -213,7 +226,13 @@ comfyui-zzm/
 ├── nodes_prompt_list.py         多段提示词 ×2
 ├── nodes_prompt_combo.py        提示词组合
 ├── nodes_prompt_link.py         提示词合并
+├── nodes_prompt_reverse.py      提示词反推与优化
+├── prompt_reverse_backends.py   反推节点的 llama.cpp 后端 / 一键安装
+├── prompt_reverse_prompts.py    反推节点的系统提示词
+├── prompt_reverse_postprocess.py 反推节点的文本后处理
+├── prompt_reverse_skills.py     反推节点的 Skill 加载
 ├── nodes_relight_canvas.py      打光画布
+├── skills/                      反推节点内置 Skill（扁平 .md）
 ├── ausport/
 │   ├── node_image_folder.py     批量加载图片
 │   ├── node_lora_loader.py      LoRA 加载器
@@ -227,6 +246,7 @@ comfyui-zzm/
     ├── prompt_list.js           提示词面板
     ├── prompt_combo.js          提示词组合面板
     ├── prompt_link.js           提示词合并的动态输入口
+    ├── prompt_reverse.js        提示词反推与优化的 llama.cpp 检查 / 种子提示
     ├── set_get_nodes.js         Set / Get 节点
     ├── zzm_brand.js             节点配色与中文标签
     ├── zzm_theme.mjs            配色主题

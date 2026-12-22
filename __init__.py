@@ -13,6 +13,7 @@ zzm 工具箱 — ComfyUI 自定义节点合集
   ZZM_NODES_LoraLoader     LoRA Loader
   ZZM_NODES_SaveImage      Save Image
   ZZM Audio Duration       音频时长（AUDIO → 秒 / 毫秒）
+  ZZM_PromptReverseOptimize 提示词反推与优化（llama.cpp 本地 VLM）
 
 纯前端节点（web/js/set_get_nodes.js）：
   Set / Get                取值 / 赋值，跨节点传参不拉线
@@ -84,6 +85,8 @@ from .nodes_prompt_combo import PromptCombo
 from .nodes_prompt_link import PromptLink
 from .nodes_relight_canvas import RelightCanvas
 from .nodes_audio_duration import AudioDuration
+from .nodes_prompt_reverse import PromptReverseOptimize
+from .prompt_reverse_backends import llama_server_status, start_llama_install
 from .ausport import NODE_CLASS_MAPPINGS as _AUS_MAP
 from .ausport import NODE_DISPLAY_NAME_MAPPINGS as _AUS_NAME
 
@@ -99,6 +102,7 @@ NODE_CLASS_MAPPINGS = {
     "ZZM Prompt Link": PromptLink,
     "ZZM_RelightCanvas": RelightCanvas,
     "ZZM Audio Duration": AudioDuration,
+    "ZZM_PromptReverseOptimize": PromptReverseOptimize,
     **_AUS_MAP,
 }
 
@@ -111,10 +115,30 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ZZM Prompt Link": "提示词合并",
     "ZZM_RelightCanvas": "打光画布",
     "ZZM Audio Duration": "音频时长",
+    "ZZM_PromptReverseOptimize": "提示词反推与优化",
     **_AUS_NAME,
 }
 
 # 逐条模式依赖这个钩子：一条跑完自动排下一条
 install_queue_hook()
+
+# 提示词反推与优化：llama.cpp 状态 / 一键下载安装路由
+try:
+    from aiohttp import web
+    from server import PromptServer
+
+    @PromptServer.instance.routes.get("/zzm_prompt_reverse/llama_status")
+    async def _zzm_llama_status(_request):
+        return web.json_response(llama_server_status())
+
+    @PromptServer.instance.routes.post("/zzm_prompt_reverse/install_llama")
+    async def _zzm_llama_install(_request):
+        try:
+            state = start_llama_install()
+        except Exception as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": True, "install": state}, status=202)
+except Exception:
+    pass
 
 __all__ = ['NODE_CLASS_MAPPINGS', 'NODE_DISPLAY_NAME_MAPPINGS']
